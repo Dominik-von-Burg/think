@@ -888,6 +888,7 @@ impl NotebookApp {
         let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| {
             markdown_layouter(ui, text, wrap_width, highlight.as_ref())
         };
+        ui.visuals_mut().text_cursor.height = Some(16.0);
         let output = TextEdit::multiline(&mut self.text)
             .id(egui::Id::new(EDITOR_ID))
             .code_editor()

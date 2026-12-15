@@ -38,6 +38,12 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphic
 [build-dependencies]
 winres = "0.1"
 
+# The other egui workspace crates follow via path dependencies. See README.md.
+[patch.crates-io]
+eframe = { git = "https://github.com/Dominik-von-Burg/egui.git", rev = "85ee6adbb0c81a310595f9eb4aa0657886893f6c" }
+egui = { git = "https://github.com/Dominik-von-Burg/egui.git", rev = "85ee6adbb0c81a310595f9eb4aa0657886893f6c" }
+egui_extras = { git = "https://github.com/Dominik-von-Burg/egui.git", rev = "85ee6adbb0c81a310595f9eb4aa0657886893f6c" }
+
 [profile.release]
 lto = true
 codegen-units = 1
