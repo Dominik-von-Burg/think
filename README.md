@@ -26,6 +26,26 @@ xvfb-run -a -s '-screen 0 1280x900x24' bash tests/linux-desktop.sh target/debug/
 xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/mcp-http.py target/debug/think
 ```
 
+## Upgrading egui
+
+Think pins a fork of egui 0.29.1 for its 16-point editor caret. The patch
+adds an optional height to `TextCursorStyle` and applies it in egui's cursor
+painter. It leaves the notebook's 14-point font and 20-point line height in
+the existing text layout.
+
+To upgrade, fetch the target release tag from `https://github.com/emilk/egui.git`.
+Create a new branch at that tag and cherry-pick the caret-height commit from
+the revision pinned in `Cargo.toml`. If the painter has moved, apply the height
+where egui draws the caret, keeping the original rectangle for scrolling
+and input method positioning. Run egui's regression test with
+`cargo test -p egui cursor_height_preserves_default_and_centers_override`.
+
+Push the new branch to the fork and keep the old branch available for
+existing Think revisions. Update the egui dependency versions and every
+fork revision in `Cargo.toml`, then run `cargo check` to refresh `Cargo.lock`.
+Commit both Cargo files together. Run the tests above and check the caret in
+a populated and an empty notebook.
+
 ## Downloads
 
 GitHub Actions builds both binaries on every push and pull request: `think-linux-x86_64.tar.gz`
