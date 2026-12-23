@@ -144,6 +144,7 @@ pub(crate) fn paint_fade(
     opaque_at_top: bool,
     peak: f32,
     intensity: f32,
+    background: Color32,
 ) {
     const ROWS: u32 = 12;
     let mut mesh = egui::Mesh::default();
@@ -158,7 +159,7 @@ pub(crate) fn paint_fade(
             a = a.powf(0.45);
         }
         let a = (a * peak * intensity).clamp(0.0, 1.0);
-        let c = Color32::from_rgba_unmultiplied(22, 22, 22, (a * 255.0 + 0.5) as u8);
+        let c = Color32::from_rgba_unmultiplied(background.r(), background.g(), background.b(), (a * 255.0 + 0.5) as u8);
         mesh.colored_vertex(egui::pos2(band.left(), y), c);
         mesh.colored_vertex(egui::pos2(band.right(), y), c);
     }
@@ -280,7 +281,7 @@ pub(crate) fn caret_in_band(
 }
 
 /// `peak` is the opacity the band reaches at the window's edge.
-pub(crate) fn paint_scroll_fades(painter: &egui::Painter, rect: egui::Rect, top: f32, bottom: f32) {
+pub(crate) fn paint_scroll_fades(painter: &egui::Painter, rect: egui::Rect, top: f32, bottom: f32, background: Color32) {
     // The top fade covers the whole floating title zone (bar + spacing)
     // so lines recede continuously as they pass behind the controls.
     let top_height = top_fade_height(rect);
@@ -296,6 +297,7 @@ pub(crate) fn paint_scroll_fades(painter: &egui::Painter, rect: egui::Rect, top:
             true,
             FADE_TOP_ALPHA,
             top,
+            background,
         );
     }
 
@@ -309,6 +311,7 @@ pub(crate) fn paint_scroll_fades(painter: &egui::Painter, rect: egui::Rect, top:
             false,
             FADE_BOTTOM_ALPHA,
             bottom,
+            background,
         );
     }
 }
@@ -386,7 +389,9 @@ pub(crate) fn paint_custom_scrollbar(
     // the header markers; the thumb is centered between the line and the
     // window's right edge.
     let line_x = rect.left() + 0.5;
-    let line_color = Color32::from_rgba_unmultiplied(255, 255, 255, 14);
+    let dark = ui.visuals().dark_mode;
+    let ink = if dark { 255 } else { 0 };
+    let line_color = Color32::from_rgba_unmultiplied(ink, ink, ink, 14);
     painter.rect_filled(
         egui::Rect::from_min_max(
             egui::pos2(line_x, rect.top()),
@@ -404,7 +409,7 @@ pub(crate) fn paint_custom_scrollbar(
             egui::pos2(window_right, rect.top() + 1.0),
         ),
         0.0,
-        Color32::from_rgb(54, 54, 54),
+        Color32::from_gray(if dark { 54 } else { 216 }),
     );
 
     // Thumb: centered between the line and the window's right edge, shifted
@@ -416,11 +421,11 @@ pub(crate) fn paint_custom_scrollbar(
         egui::vec2(thumb_width, thumb_rect.height()),
     );
     let thumb_color = if response.dragged() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 90)
+        Color32::from_rgba_unmultiplied(ink, ink, ink, 90)
     } else if response.hovered() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 64)
+        Color32::from_rgba_unmultiplied(ink, ink, ink, 64)
     } else {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 38)
+        Color32::from_rgba_unmultiplied(ink, ink, ink, 38)
     };
     painter.rect_filled(thumb, 3.0, thumb_color);
 
@@ -428,7 +433,8 @@ pub(crate) fn paint_custom_scrollbar(
     // first rendered row, using the same content coordinates as the thumb.
     let mut lines = galley.text().lines();
     let mut starts_line = true;
-    let mark = Color32::from_rgba_unmultiplied(140, 180, 232, 110);
+    let heading = crate::theme::heading(dark);
+    let mark = Color32::from_rgba_unmultiplied(heading.r(), heading.g(), heading.b(), 110);
     for row in &galley.rows {
         if starts_line && lines.next().is_some_and(is_markdown_header) {
             let y = rect.top() + (text_top + row.rect.center().y) * scale;

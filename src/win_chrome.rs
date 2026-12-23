@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ORIG_PROC: AtomicIsize = AtomicIsize::new(0);
 static CAPTION_H_PX: AtomicU32 = AtomicU32::new(36);
 static BTN_W_PX: AtomicU32 = AtomicU32::new(46);
@@ -61,6 +62,7 @@ pub fn install_from(cc: &eframe::CreationContext<'_>) {
 }
 
 fn install(hwnd: HWND) {
+    WINDOW.store(hwnd as isize, Ordering::Relaxed);
     unsafe {
         // Keep the window borderless but re-add the sizing frame + caption
         // + system menu flags so DWM provides a full shadow (including the
@@ -97,6 +99,23 @@ fn install(hwnd: HWND) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
         );
+    }
+}
+
+pub(crate) fn set_theme(theme: crate::theme::Theme) {
+    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    let hwnd = WINDOW.load(Ordering::Relaxed) as HWND;
+    if hwnd.is_null() {
+        return;
+    }
+    let dark = theme.is_dark();
+    let immersive: u32 = dark as u32;
+    let caption: u32 = if dark { 0x0016_1616 } else { 0x00F8_F8F8 };
+    let text: u32 = if dark { 0x00E8_E8E8 } else { 0x002B_2B2B };
+    unsafe {
+        for (attribute, value) in [(20, immersive), (35, caption), (36, text)] {
+            DwmSetWindowAttribute(hwnd, attribute, &value as *const u32 as _, 4);
+        }
     }
 }
 

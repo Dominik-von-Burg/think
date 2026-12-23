@@ -112,7 +112,7 @@ impl LinuxCaption {
         set_property(
             settings,
             c"gtk-application-prefer-dark-theme".as_ptr(),
-            1 as c_int,
+            ctx.style().visuals.dark_mode as c_int,
             end,
         );
 

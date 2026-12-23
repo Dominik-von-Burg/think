@@ -55,6 +55,10 @@ publishes the same two files on a [release](https://github.com/Dominik-von-Burg/
 The Linux binary is built on Ubuntu 22.04 and needs only `libc`, `libm`, `libz` and `libgcc_s`,
 which every current desktop distribution ships.
 
+## Appearance
+
+Open the gear, select **Appearance**, and choose **Light** or **Dark**. Think applies the theme immediately and remembers it in `settings.toml`. Dark remains the default for existing installations. Text selection and the temporary MCP edit highlight use colors suited to each theme.
+
 ## Sync setup
 
 1. Choose or create a private GitHub repository.
