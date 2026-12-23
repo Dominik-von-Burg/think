@@ -32,6 +32,12 @@ pub(crate) fn lucide_image(icon: TitleBarIcon) -> egui::Image<'static> {
         .fit_to_exact_size(egui::vec2(16.0, 16.0))
 }
 
+fn light_icon(icon: TitleBarIcon) -> egui::Image<'static> {
+    let (name, svg) = lucide_svg(icon);
+    egui::Image::from_bytes(format!("bytes://think/lucide-{name}-light.svg"), svg.replace("#d6d6d6", "#505050").into_bytes())
+        .fit_to_exact_size(egui::vec2(16.0, 16.0))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaptionButton {
     Minimize,
@@ -55,20 +61,23 @@ pub(crate) fn caption_button(
         (hovered, pressed) = win_chrome::max_button_state();
     }
 
+    let dark = ui.visuals().dark_mode;
     // Native sizes: 46px wide, flush, no gaps.
     if hovered || pressed {
         let (fill_rect, rounding, fill) = if pressed {
-            caption_hover_pressed(rect, kind)
+            caption_hover_pressed(rect, kind, dark)
         } else {
-            caption_hover(rect, kind)
+            caption_hover(rect, kind, dark)
         };
         ui.painter().rect_filled(fill_rect, rounding, fill);
     }
 
-    let icon = match kind {
-        CaptionButton::Close => Color32::WHITE,
-        _ if hovered || pressed => Color32::WHITE,
-        _ => Color32::from_rgb(200, 200, 200),
+    let icon = if kind == CaptionButton::Close && (dark || (cfg!(target_os = "windows") && (hovered || pressed))) {
+        Color32::WHITE
+    } else if dark {
+        Color32::from_gray(if hovered || pressed { 255 } else { 200 })
+    } else {
+        Color32::from_gray(43)
     };
     paint_caption_glyph(ui.painter(), rect, kind, icon);
     response
@@ -77,19 +86,19 @@ pub(crate) fn caption_button(
 /// The fill a caption button shows while hovered: the whole button, square, on
 /// Windows 11 24H2. The earlier corner radius was an older Windows 11 look.
 /// Close fills red; minimise and maximise fill with a light wash.
-fn caption_hover(rect: egui::Rect, kind: CaptionButton) -> (egui::Rect, f32, Color32) {
+fn caption_hover(rect: egui::Rect, kind: CaptionButton, dark: bool) -> (egui::Rect, f32, Color32) {
     let fill = match kind {
         CaptionButton::Close if cfg!(target_os = "windows") => Color32::from_rgb(196, 43, 28),
-        _ => Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+        _ => if dark { Color32::from_rgba_unmultiplied(255, 255, 255, 22) } else { Color32::from_black_alpha(22) },
     };
     (rect, 0.0, fill)
 }
 
 /// While the button is held down: the same shape, a shade deeper.
-fn caption_hover_pressed(rect: egui::Rect, kind: CaptionButton) -> (egui::Rect, f32, Color32) {
+fn caption_hover_pressed(rect: egui::Rect, kind: CaptionButton, dark: bool) -> (egui::Rect, f32, Color32) {
     let fill = match kind {
         CaptionButton::Close if cfg!(target_os = "windows") => Color32::from_rgb(139, 29, 20),
-        _ => Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+        _ => if dark { Color32::from_rgba_unmultiplied(255, 255, 255, 14) } else { Color32::from_black_alpha(14) },
     };
     (rect, 0.0, fill)
 }
@@ -256,13 +265,18 @@ fn paint_caption_stroke(
 pub(crate) fn title_bar_icon_button(ui: &mut egui::Ui, icon: TitleBarIcon) -> egui::Response {
     ui.add_sized(
         [34.0, 30.0],
-        egui::Button::image(lucide_image(icon)).frame(false),
+        egui::Button::image(if ui.visuals().dark_mode { lucide_image(icon) } else { light_icon(icon) }).frame(false),
     )
 }
 
 pub(crate) fn sync_indicator(ui: &mut egui::Ui) -> egui::Response {
     let refresh = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#bdbdbd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>"##;
-    let image = egui::Image::from_bytes("bytes://think/lucide-refresh-cw.svg", refresh.as_bytes())
+    let (uri, bytes) = if ui.visuals().dark_mode {
+        ("bytes://think/lucide-refresh-cw.svg", refresh.as_bytes().to_vec())
+    } else {
+        ("bytes://think/lucide-refresh-cw-light.svg", refresh.replace("#bdbdbd", "#505050").into_bytes())
+    };
+    let image = egui::Image::from_bytes(uri, bytes)
         .fit_to_exact_size(egui::vec2(16.0, 16.0));
     ui.add_sized([28.0, 30.0], image)
 }
@@ -324,7 +338,7 @@ mod tests {
             CaptionButton::Close,
         ] {
             for (fill_rect, rounding, _) in
-                [caption_hover(rect, kind), caption_hover_pressed(rect, kind)]
+                [caption_hover(rect, kind, true), caption_hover_pressed(rect, kind, true)]
             {
                 assert_eq!(fill_rect, rect, "{kind:?} hover does not fill the button");
                 assert_eq!(rounding, 0.0, "{kind:?} hover has rounded corners");
@@ -332,7 +346,7 @@ mod tests {
         }
         #[cfg(target_os = "windows")]
         assert_eq!(
-            caption_hover(rect, CaptionButton::Close).2,
+            caption_hover(rect, CaptionButton::Close, true).2,
             Color32::from_rgb(196, 43, 28),
             "close must hover red",
         );

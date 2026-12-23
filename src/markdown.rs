@@ -16,9 +16,10 @@ pub(crate) fn markdown_layouter(
     highlight: Option<&(Range<usize>, Color32)>,
 ) -> Arc<egui::Galley> {
     let font_id = FontId::monospace(14.0);
-    let regular = Color32::from_rgb(204, 204, 204);
-    let header_blue = Color32::from_rgb(140, 180, 232);
-    let link_color = Color32::from_rgb(150, 166, 188);
+    let dark = ui.visuals().dark_mode;
+    let regular = crate::theme::regular(dark);
+    let header_blue = crate::theme::heading(dark);
+    let link_color = crate::theme::link(dark);
 
     let mut job = LayoutJob::default();
     job.wrap = TextWrapping {

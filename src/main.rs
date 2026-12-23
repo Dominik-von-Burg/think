@@ -21,15 +21,13 @@ mod notebook;
 mod paths;
 mod scroll;
 mod sync;
+mod theme;
 mod title_bar;
 mod trace;
 #[cfg(target_os = "windows")]
 mod win_chrome;
 
-use eframe::{
-    egui::{self, Color32},
-    NativeOptions,
-};
+use eframe::{egui, NativeOptions};
 
 use crate::app::NotebookApp;
 use crate::fonts::install_fonts;
@@ -44,13 +42,7 @@ pub(crate) const APP_ICON_RGBA: &[u8] = include_bytes!("../assets/think-icon.rgb
 pub(crate) fn configure_context(ctx: &egui::Context) {
     install_fonts(ctx);
     egui_extras::install_image_loaders(ctx);
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = Color32::from_rgb(22, 22, 22);
-    visuals.window_fill = Color32::from_rgb(22, 22, 22);
-    visuals.extreme_bg_color = Color32::from_rgb(22, 22, 22);
-    visuals.faint_bg_color = Color32::from_rgb(30, 30, 30);
-    visuals.override_text_color = Some(Color32::from_rgb(232, 232, 232));
-    ctx.set_visuals(visuals);
+    theme::apply(ctx, theme::Theme::Dark);
     let mut style = (*ctx.style()).clone();
     style.spacing.scroll.floating = true;
     style.spacing.scroll.floating_width = 3.0;
@@ -96,8 +88,9 @@ pub(crate) fn configure_windows_window(cc: &eframe::CreationContext<'_>) {
     const DWMWA_CAPTION_COLOR: u32 = 35;
     const DWMWA_TEXT_COLOR: u32 = 36;
     const DWMWCP_ROUND: u32 = 2;
-    let caption_color: u32 = 0x0016_1616;
-    let text_color: u32 = 0x00E8_E8E8;
+    let dark = cc.egui_ctx.style().visuals.dark_mode;
+    let caption_color: u32 = if dark { 0x0016_1616 } else { 0x00F8_F8F8 };
+    let text_color: u32 = if dark { 0x00E8_E8E8 } else { 0x002B_2B2B };
     unsafe {
         DwmSetWindowAttribute(
             hwnd,

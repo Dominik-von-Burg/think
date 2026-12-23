@@ -4,18 +4,39 @@ use super::{NotebookApp, SettingsDialog, SettingsPage};
 use crate::mcp;
 use crate::sync::SyncError;
 use crate::title_bar::TITLE_BAR_HEIGHT;
+use crate::theme::{self, Theme};
 
-const MUTED: Color32 = Color32::from_rgb(164, 166, 174);
-const ERROR: Color32 = Color32::from_rgb(236, 139, 132);
-const SUCCESS: Color32 = Color32::from_rgb(151, 198, 167);
-const ACCENT: Color32 = Color32::from_rgb(47, 77, 109);
-const BORDER: Color32 = Color32::from_rgb(63, 65, 74);
+struct Palette {
+    muted: Color32,
+    error: Color32,
+    success: Color32,
+    accent: Color32,
+    border: Color32,
+    window: Color32,
+    card: Color32,
+}
+
+impl Palette {
+    fn new(dark: bool) -> Self {
+        let pick = |dark_color, light_color| theme::pick(dark, dark_color, light_color);
+        Self {
+            muted: theme::muted(dark),
+            error: theme::error(dark),
+            success: pick(Color32::from_rgb(151, 198, 167), Color32::from_rgb(38, 112, 68)),
+            accent: pick(Color32::from_rgb(47, 77, 109), Color32::from_rgb(203, 224, 250)),
+            border: pick(Color32::from_rgb(63, 65, 74), Color32::from_rgb(207, 211, 218)),
+            window: pick(Color32::from_rgb(28, 29, 33), Color32::from_rgb(255, 255, 255)),
+            card: pick(Color32::from_rgb(35, 37, 43), Color32::from_rgb(245, 246, 248)),
+        }
+    }
+}
 
 impl NotebookApp {
     pub(super) fn draw_settings(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.settings_dialog.take() else {
             return;
         };
+        let palette = Palette::new(ctx.style().visuals.dark_mode);
         let mut close = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         egui::Area::new(egui::Id::new("settings_backdrop"))
             .order(egui::Order::Middle)
@@ -23,7 +44,7 @@ impl NotebookApp {
             .show(ctx, |ui| {
                 let screen = ctx.screen_rect();
                 ui.painter()
-                    .rect_filled(screen, 0.0, Color32::from_black_alpha(155));
+                    .rect_filled(screen, 0.0, Color32::from_black_alpha(if ctx.style().visuals.dark_mode { 155 } else { 85 }));
                 close |= ui.allocate_rect(screen, egui::Sense::click()).clicked();
             });
 
@@ -42,8 +63,8 @@ impl NotebookApp {
             .default_width(width)
             .frame(
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(28, 29, 33))
-                    .stroke(egui::Stroke::new(1.0_f32, BORDER))
+                    .fill(palette.window)
+                    .stroke(egui::Stroke::new(1.0_f32, palette.border))
                     .rounding(egui::Rounding::same(14.0))
                     .inner_margin(egui::Margin::same(margin)),
             )
@@ -51,13 +72,13 @@ impl NotebookApp {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
-                ui.visuals_mut().selection.bg_fill = ACCENT;
+                ui.visuals_mut().selection.bg_fill = palette.accent;
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Settings").size(23.0).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         close |= ui
                             .add(
-                                egui::Button::new(RichText::new("×").size(22.0).color(MUTED))
+                                egui::Button::new(RichText::new("×").size(22.0).color(palette.muted))
                                     .frame(false),
                             )
                             .on_hover_text("Close settings")
@@ -68,6 +89,7 @@ impl NotebookApp {
                     for (page, title) in [
                         (SettingsPage::Sync, "GitHub sync"),
                         (SettingsPage::Mcp, "MCP access"),
+                        (SettingsPage::Appearance, "Appearance"),
                     ] {
                         if ui
                             .add_sized(
@@ -84,6 +106,7 @@ impl NotebookApp {
                 let scroll_id = match dialog.page {
                     SettingsPage::Sync => "sync_settings",
                     SettingsPage::Mcp => "mcp_settings",
+                    SettingsPage::Appearance => "appearance_settings",
                 };
                 egui::ScrollArea::vertical()
                     .id_salt(scroll_id)
@@ -94,6 +117,7 @@ impl NotebookApp {
                     .show(ui, |ui| match dialog.page {
                         SettingsPage::Sync => self.show_sync_settings(ui, &mut dialog),
                         SettingsPage::Mcp => self.show_mcp_settings(ui),
+                        SettingsPage::Appearance => self.show_appearance_settings(ui, &mut dialog),
                     });
             });
 
@@ -102,7 +126,23 @@ impl NotebookApp {
         }
     }
 
+    fn show_appearance_settings(&mut self, ui: &mut egui::Ui, dialog: &mut SettingsDialog) {
+        let mut selected = self.settings.theme;
+        ui.label(RichText::new("Theme").strong());
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut selected, Theme::Dark, "Dark");
+            ui.selectable_value(&mut selected, Theme::Light, "Light");
+        });
+        if selected != self.settings.theme {
+            dialog.appearance_error = self.save_theme(ui.ctx(), selected).err();
+        }
+        if let Some(error) = &dialog.appearance_error {
+            ui.colored_label(theme::error(ui.visuals().dark_mode), error);
+        }
+    }
+
     fn show_sync_settings(&mut self, ui: &mut egui::Ui, dialog: &mut SettingsDialog) {
+        let palette = Palette::new(ui.visuals().dark_mode);
         let can_sync = self.sync_configured()
             && !self.sync_in_progress
             && (self.paths.notebook.is_file() || self.dirty_since.is_some());
@@ -116,27 +156,27 @@ impl NotebookApp {
         if self.sync_configured() || self.sync_error.is_some() || self.sync_in_progress {
             card(ui, |ui| {
                 let (title, color, description) = if self.sync_in_progress {
-                    ("Syncing", MUTED, "Sending your notebook to GitHub.")
+                    ("Syncing", palette.muted, "Sending your notebook to GitHub.")
                 } else if self.sync_error.is_some() {
-                    ("Sync failed", ERROR, "")
+                    ("Sync failed", palette.error, "")
                 } else if self.last_change.is_some() {
                     (
                         "Waiting to sync",
-                        MUTED,
+                        palette.muted,
                         "Think will sync after you pause typing.",
                     )
                 } else if self.synced {
-                    ("Synced", SUCCESS, "Your latest sync completed.")
+                    ("Synced", palette.success, "Your latest sync completed.")
                 } else {
                     (
                         "Ready to sync",
-                        SUCCESS,
+                        palette.success,
                         "Think will sync the next time you edit the notebook.",
                     )
                 };
                 ui.label(RichText::new(title).color(color).strong());
                 if !description.is_empty() {
-                    ui.label(RichText::new(description).color(MUTED).size(13.0));
+                    ui.label(RichText::new(description).color(palette.muted).size(13.0));
                 }
                 if let Some(error) = &self.sync_error {
                     ui.add(
@@ -200,7 +240,7 @@ impl NotebookApp {
         );
         ui.label(
             RichText::new("Stored in your system keyring.")
-                .color(MUTED)
+                .color(palette.muted)
                 .size(12.0),
         );
         if url.changed() || token.changed() {
@@ -208,12 +248,12 @@ impl NotebookApp {
             dialog.error = None;
         }
         if let Some(error) = &dialog.error {
-            ui.colored_label(ERROR, error);
+            ui.colored_label(palette.error, error);
         }
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_sized([112.0, 31.0], primary("Save settings"))
+                .add_sized([112.0, 31.0], primary("Save settings", palette.accent))
                 .clicked()
             {
                 match self.save_settings(dialog) {
@@ -228,20 +268,21 @@ impl NotebookApp {
                 }
             }
             if dialog.saved {
-                ui.colored_label(SUCCESS, "Saved");
+                ui.colored_label(palette.success, "Saved");
             }
         });
     }
 
     fn show_mcp_settings(&mut self, ui: &mut egui::Ui) {
+        let palette = Palette::new(ui.visuals().dark_mode);
         card(ui, |ui| {
             if let Some(server) = &self.mcp {
-                ui.label(RichText::new("Access approved").color(SUCCESS).strong());
+                ui.label(RichText::new("Access approved").color(palette.success).strong());
                 ui.label(
                     RichText::new(
                         "The approved client can read and edit this notebook while Think is open.",
                     )
-                    .color(MUTED)
+                    .color(palette.muted)
                     .size(13.0),
                 );
                 ui.add(
@@ -257,10 +298,10 @@ impl NotebookApp {
                     }
                 });
             } else {
-                ui.label(RichText::new("Access off").color(MUTED).strong());
+                ui.label(RichText::new("Access off").color(palette.muted).strong());
                 ui.label(
                     RichText::new("Approve a local MCP client to read and edit this notebook.")
-                        .color(MUTED)
+                        .color(palette.muted)
                         .size(13.0),
                 );
             }
@@ -268,13 +309,13 @@ impl NotebookApp {
         ui.add_space(8.0);
         if self.mcp.is_some() {
             if ui
-                .button(RichText::new("Revoke access").color(ERROR))
+                .button(RichText::new("Revoke access").color(palette.error))
                 .clicked()
             {
                 self.mcp_error = self.revoke_mcp().err().map(|error| error.to_string());
             }
         } else if ui
-            .add_sized([146.0, 31.0], primary("Approve MCP client"))
+            .add_sized([146.0, 31.0], primary("Approve MCP client", palette.accent))
             .clicked()
         {
             self.mcp_error = self
@@ -283,15 +324,16 @@ impl NotebookApp {
                 .map(|error| error.to_string());
         }
         if let Some(error) = &self.mcp_error {
-            ui.colored_label(ERROR, error);
+            ui.colored_label(palette.error, error);
         }
     }
 }
 
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    let palette = Palette::new(ui.visuals().dark_mode);
     egui::Frame::none()
-        .fill(Color32::from_rgb(35, 37, 43))
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .fill(palette.card)
+        .stroke(egui::Stroke::new(1.0_f32, palette.border))
         .rounding(egui::Rounding::same(8.0))
         .inner_margin(egui::Margin::same(12.0))
         .show(ui, |ui| {
@@ -300,9 +342,9 @@ fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
-fn primary(label: &str) -> egui::Button<'_> {
+fn primary(label: &str, accent: Color32) -> egui::Button<'_> {
     egui::Button::new(RichText::new(label).strong())
-        .fill(ACCENT)
+        .fill(accent)
         .rounding(egui::Rounding::same(6.0))
 }
 

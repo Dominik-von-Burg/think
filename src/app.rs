@@ -20,6 +20,7 @@ use crate::sync::{sync_notebook, RemoteVersion, SyncError};
 use crate::title_bar::*;
 use crate::trace::scroll_log;
 use crate::{configure_context, configure_windows_window, APP_NAME};
+use crate::theme::{self, Theme};
 use crate::{mcp, notebook};
 
 mod settings_ui;
@@ -38,6 +39,8 @@ const MCP_HIGHLIGHT_FADE_SECONDS: f64 = 0.4;
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub(crate) struct Settings {
     repo_url: String,
+    #[serde(default)]
+    theme: Theme,
 }
 
 pub(crate) struct NotebookApp {
@@ -73,6 +76,7 @@ pub(crate) struct NotebookApp {
 enum SettingsPage {
     Sync,
     Mcp,
+    Appearance,
 }
 
 struct SettingsDialog {
@@ -82,6 +86,7 @@ struct SettingsDialog {
     saved: bool,
     error: Option<String>,
     replacement: Option<RemoteVersion>,
+    appearance_error: Option<String>,
 }
 
 struct McpEdit {
@@ -94,12 +99,16 @@ struct McpEdit {
 impl NotebookApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> io::Result<Self> {
         configure_context(&cc.egui_ctx);
-        configure_windows_window(cc);
-        #[cfg(target_os = "windows")]
-        win_chrome::install_from(cc);
         let paths = Paths::new();
         let lock = notebook::lock(&paths.data_dir)?;
         let settings = load_settings(&paths.settings);
+        theme::apply(&cc.egui_ctx, settings.theme);
+        configure_windows_window(cc);
+        #[cfg(target_os = "windows")]
+        {
+            win_chrome::install_from(cc);
+            win_chrome::set_theme(settings.theme);
+        }
         let text = notebook::read(&paths.notebook)?;
         let sync_token = crate::keyring_store::load_token()
             .ok()
@@ -254,7 +263,7 @@ impl NotebookApp {
         }));
         Some((
             inserted.clone(),
-            Color32::from_rgba_unmultiplied(90, 160, 115, (alpha * 105.0) as u8),
+            theme::mcp_highlight(ctx.style().visuals.dark_mode, alpha),
         ))
     }
 
@@ -266,6 +275,7 @@ impl NotebookApp {
             saved: false,
             error: None,
             replacement: None,
+            appearance_error: None,
         });
         dialog.page = page;
     }
@@ -273,6 +283,7 @@ impl NotebookApp {
     fn save_settings(&mut self, dialog: &SettingsDialog) -> Result<(), String> {
         let settings = Settings {
             repo_url: dialog.repo_url.trim().to_owned(),
+            theme: self.settings.theme,
         };
         let token = (!dialog.token.trim().is_empty()).then(|| dialog.token.trim().to_owned());
         let token_changed = self.sync_token != token;
@@ -298,6 +309,27 @@ impl NotebookApp {
                 self.last_change = Some(Instant::now());
             }
         }
+        Ok(())
+    }
+
+    fn save_theme(&mut self, ctx: &egui::Context, theme: Theme) -> Result<(), String> {
+        if self.settings.theme == theme {
+            return Ok(());
+        }
+        let mut settings = self.settings.clone();
+        settings.theme = theme;
+        let contents = toml::to_string(&settings).map_err(|error| error.to_string())?;
+        notebook::save(&self.paths.settings, &contents)
+            .map_err(|error| format!("Could not save appearance: {error}"))?;
+        self.settings = settings;
+        theme::apply(ctx, theme);
+        #[cfg(target_os = "linux")]
+        {
+            self.linux_caption = crate::linux_caption::LinuxCaption::new(ctx);
+        }
+        #[cfg(target_os = "windows")]
+        win_chrome::set_theme(theme);
+        ctx.request_repaint();
         Ok(())
     }
 
@@ -365,7 +397,7 @@ impl NotebookApp {
             ui.add(
                 egui::Button::new(
                     egui::RichText::new("Sync failed")
-                        .color(Color32::from_rgb(236, 139, 132))
+                        .color(theme::error(ui.visuals().dark_mode))
                         .size(12.0),
                 )
                 .frame(false),
@@ -498,7 +530,7 @@ impl NotebookApp {
                                     );
                                     ui.label(
                                         egui::RichText::new(APP_NAME)
-                                            .color(Color32::from_gray(184))
+                                            .color(theme::pick(ui.visuals().dark_mode, Color32::from_gray(184), theme::muted(false)))
                                             .size(14.0),
                                     );
                                 });
@@ -534,7 +566,7 @@ impl NotebookApp {
                             );
                             ui.painter().set(
                                 controls_background,
-                                egui::Shape::rect_filled(controls, 3.0, Color32::from_gray(22)),
+                                egui::Shape::rect_filled(controls, 3.0, ui.visuals().panel_fill),
                             );
                         });
                     });
@@ -663,6 +695,9 @@ impl NotebookApp {
     /// One pass of the whole window. eframe calls it through `update`, the tests
     /// call it directly with an egui context of their own.
     fn draw(&mut self, ctx: &egui::Context) {
+        if ctx.style().visuals.dark_mode != self.settings.theme.is_dark() {
+            theme::apply(ctx, self.settings.theme);
+        }
         self.collect_finished_sync();
         if ctx.input_mut(|i| i.consume_shortcut(&SETTINGS_SHORTCUT))
             && self.settings_dialog.is_none()
@@ -677,7 +712,7 @@ impl NotebookApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(22, 22, 22))
+                    .fill(ctx.style().visuals.panel_fill)
                     .inner_margin(egui::Margin {
                         left: 12.0,
                         right: 4.0,
@@ -787,7 +822,7 @@ impl NotebookApp {
                 let dt = ui.input(|i| i.stable_dt);
                 self.fade_top = ease_fade(self.fade_top, top_target, dt);
                 self.fade_bottom = ease_fade(self.fade_bottom, bottom_target, dt);
-                paint_scroll_fades(ui.painter(), viewport, self.fade_top, self.fade_bottom);
+                paint_scroll_fades(ui.painter(), viewport, self.fade_top, self.fade_bottom, ui.visuals().panel_fill);
                 // Keep painting while a band is still easing.
                 if self.fade_top != top_target || self.fade_bottom != bottom_target {
                     ui.ctx().request_repaint_after(Duration::from_millis(16));
@@ -1445,6 +1480,22 @@ mod tests {
             }
         }
         panic!("The open sync settings did not paint the failure reason");
+    }
+
+    #[test]
+    fn appearance_saves_without_changing_sync_configuration() {
+        let mut nb = Notebook::open("Notebook", 600.0, 1.0);
+        nb.app.settings.repo_url = "https://github.com/user/notebook".to_owned();
+        nb.app.save_theme(&nb.ctx, Theme::Light).unwrap();
+        let saved = load_settings(&nb.app.paths.settings);
+        assert_eq!(saved.theme, Theme::Light);
+        assert_eq!(saved.repo_url, nb.app.settings.repo_url);
+        assert!(!nb.ctx.style().visuals.dark_mode);
+        let legacy: Settings = toml::from_str("repo_url = \"https://github.com/user/notebook\"").unwrap();
+        assert_eq!(legacy.theme, Theme::Dark);
+        nb.app.save_theme(&nb.ctx, Theme::Dark).unwrap();
+        assert!(nb.ctx.style().visuals.dark_mode);
+        assert_eq!(load_settings(&nb.app.paths.settings).theme, Theme::Dark);
     }
 
     #[test]
